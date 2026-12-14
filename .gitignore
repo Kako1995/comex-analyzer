@@ -1,0 +1,9 @@
+dados/brutos/
+dados/tabelas/
+*.duckdb
+__pycache__/
+.venv/
+.DS_Store
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
