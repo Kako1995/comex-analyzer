@@ -155,3 +155,59 @@ def test_ranking_ufs_filtra_por_ncm_e_valida_entrada(con):
         consultas.ranking_ufs(con, "EXP", 2024, 2025, ncm="12%")
     with pytest.raises(ValueError, match="EXP ou IMP"):
         consultas.ranking_ufs(con, "XXX", 2024, 2025)
+
+
+def _cadastrar(con, *produtos):
+    for ncm, descricao in produtos:
+        con.execute("INSERT INTO ncm (co_ncm, co_sh6, no_ncm_por) VALUES (?, ?, ?)",
+                    [ncm, ncm[:6], descricao])
+
+
+def test_buscar_ncm_por_nome_ignora_acento_e_maiusculas(con):
+    assert [r["ncm"] for r in consultas.buscar_ncm(con, "TELECOMUNICAÇÃO")] == ["85176255"]
+    assert [r["ncm"] for r in consultas.buscar_ncm(con, "telecomunicacao")] == ["85176255"]
+    achado = consultas.buscar_ncm(con, "soja")[0]
+    assert achado == {"ncm": "12019000", "descricao": "Soja, mesmo triturada, exceto para semeadura"}
+
+
+def test_buscar_ncm_exige_todas_as_palavras(con):
+    assert [r["ncm"] for r in consultas.buscar_ncm(con, "soja semeadura")] == ["12019000"]
+    assert consultas.buscar_ncm(con, "soja telecomunicação") == []
+
+
+def test_buscar_ncm_por_codigo_usa_prefixo(con):
+    assert [r["ncm"] for r in consultas.buscar_ncm(con, "8517")] == ["85176255"]
+    assert [r["ncm"] for r in consultas.buscar_ncm(con, "12019000")] == ["12019000"]
+    assert consultas.buscar_ncm(con, "9") == []
+
+
+def test_buscar_ncm_traduz_apelidos_para_o_termo_oficial(con):
+    _cadastrar(con, ("87032310", "Automóveis de passageiros, cilindrada superior a 1.500 cm3"),
+               ("87119000", "Outras motocicletas/ciclos, com motor auxiliar"))
+    assert [r["ncm"] for r in consultas.buscar_ncm(con, "carro")] == ["87032310"]
+    assert [r["ncm"] for r in consultas.buscar_ncm(con, "carros passageiros")] == ["87032310"]
+    assert [r["ncm"] for r in consultas.buscar_ncm(con, "moto")] == ["87119000"]
+
+
+def test_buscar_ncm_traz_primeiro_o_que_mais_movimenta(con):
+    _cadastrar(con, ("00000001", "Produto sem movimento para teste"))
+    esperado = [r[0] for r in con.execute(
+        "SELECT ncm FROM movimentos WHERE ncm IN ('85176255', '12019000') "
+        "GROUP BY ncm ORDER BY sum(vl_fob) DESC").fetchall()]
+    achados = [r["ncm"] for r in consultas.buscar_ncm(con, "a")]  # "a" está nas três descrições
+    assert len(esperado) == 2 and esperado[0] != esperado[1]
+    assert achados == [*esperado, "00000001"]  # quem movimenta mais vem antes; sem movimento, por último
+
+
+def test_buscar_ncm_respeita_o_limite_e_a_ordem(con):
+    _cadastrar(con, *[(f"8703{i:04d}", "Automóveis de teste") for i in range(5)])
+    achados = consultas.buscar_ncm(con, "automóveis", limite=3)
+    assert [r["ncm"] for r in achados] == ["87030000", "87030001", "87030002"]
+
+
+def test_buscar_ncm_vazio_e_caracteres_especiais_nao_quebram(con):
+    assert consultas.buscar_ncm(con, "   ") == []
+    assert consultas.buscar_ncm(con, "100%") == []  # % é texto, não curinga
+    assert consultas.buscar_ncm(con, "a_b") == []
+    assert consultas.buscar_ncm(con, "soja'; DROP TABLE ncm; --") == []
+    assert consultas.buscar_ncm(con, "soja")  # a tabela continua lá

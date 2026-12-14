@@ -134,6 +134,11 @@ def paises(db, fluxo, ncm, ano, ini, fim, uf, limite) -> pd.DataFrame:
     )
 
 
+@st.cache_data(show_spinner=False)
+def buscar(db: str, texto: str, limite: int) -> list[dict]:
+    return consultas.buscar_ncm(_cur(db), texto, limite)
+
+
 @st.cache_data(show_spinner="Consultando...")
 def ranking_uf(db, fluxo, base, comp, ini, fim, ncm) -> pd.DataFrame:
     return pd.DataFrame(consultas.ranking_ufs(_cur(db), fluxo, base, comp, ini, fim, ncm))
@@ -370,9 +375,51 @@ def tabela_mensal(df: pd.DataFrame) -> pd.DataFrame:
 # --- tela -------------------------------------------------------------------------------------
 
 
-def _so_digitos(texto: str) -> str | None:
-    texto = texto.strip()
-    return texto if texto.isdigit() else None
+LIMITE_BUSCA = 30
+
+
+def _buscar_produto(db: str, chave: str, dica: str = "ex.: soja, carro, telefone ou 8517") -> tuple[str | None, bool]:
+    """Campo de busca de produto por nome ou código.
+
+    Devolve ``(ncm, pronto)``: ``ncm`` é o código (ou prefixo) escolhido, ``None`` se o campo está
+    vazio (sem filtro); ``pronto`` é False enquanto a pessoa ainda precisa escolher um resultado
+    ou a busca não achou nada (quem chama não deve consultar nesse caso).
+    """
+    texto = st.text_input(
+        "Buscar produto (nome ou código)", key=chave, placeholder=dica,
+        help="Digite parte do nome (ex.: soja, automóveis, telefone) ou o começo do código NCM "
+             "(ex.: 8517). A nomenclatura oficial usa termos técnicos; apelidos comuns como "
+             "\"carro\" são entendidos.",
+    ).strip()
+    if not texto:
+        return None, True
+    achados = buscar(db, texto, LIMITE_BUSCA + 1)
+    if not achados:
+        st.warning(f"Nenhum produto encontrado para “{texto}”. A nomenclatura oficial usa "
+                   "termos técnicos (ex.: “automóveis”, “veículos”). Tente outra palavra.")
+        return None, False
+    if texto.isdigit():  # código: vale o prefixo inteiro
+        if len(achados) == 1:
+            st.caption(f"**NCM {achados[0]['ncm']}**: {achados[0]['descricao']}")
+        else:
+            mais = "mais de " if len(achados) > LIMITE_BUSCA else ""
+            st.caption(f"{mais}{min(len(achados), LIMITE_BUSCA)} produtos começam com {texto}, "
+                       f"por exemplo: {achados[0]['descricao']}")
+        return texto, True
+    excesso = len(achados) > LIMITE_BUSCA
+    achados = achados[:LIMITE_BUSCA]
+    nomes = {a["ncm"]: a["descricao"] for a in achados}
+    aviso = f"Mostrando os {LIMITE_BUSCA} primeiros: refine a busca." if excesso else \
+        f"{len(achados)} resultado(s)."
+    escolhido = st.selectbox(
+        f"Resultados · {aviso}", [None, *nomes], key=f"{chave}_resultado",
+        format_func=lambda n: "Escolha um produto…" if n is None else f"{n} · {nomes[n]}",
+    )
+    if escolhido is None:
+        st.info("Escolha um dos produtos encontrados.")
+        return None, False
+    st.markdown(f"**NCM {escolhido}**  \n{nomes[escolhido]}")
+    return escolhido, True
 
 
 def _secao(titulo: str, subtitulo: str) -> None:
@@ -631,12 +678,8 @@ def main() -> None:
         _secao("Como a carga viaja", f"Participação de cada via de transporte em {ano_comp}, "
                                      f"{MESES[ini - 1]} a {MESES[fim - 1]}. O avião costuma ter "
                                      "muito valor e pouco peso; o navio, o contrário.")
-        prefixo_modal = st.text_input("Filtrar por NCM (ou prefixo, só dígitos)", key="ncm_modal",
-                                      placeholder="ex.: 8517 ou 12019000")
-        ncm_modal = _so_digitos(prefixo_modal) if prefixo_modal else None
-        if prefixo_modal and ncm_modal is None:
-            st.error("Use só dígitos no NCM.")
-        else:
+        ncm_modal, pronto = _buscar_produto(db, "busca_modal")
+        if pronto:
             df_modal = modal(db, fluxo, ano_comp, ini, fim, sigla, ncm_modal)
             if df_modal.empty:
                 st.info("Sem movimento para esse filtro.")
@@ -655,19 +698,19 @@ def main() -> None:
             rotulo_ncm(n, t, 60): n for n, t in zip(topo["ncm"], topo["descricao"])
         }
         escolha = st.selectbox("Escolher entre os NCMs que mais cresceram", ["—"] + list(opcoes_p))
-        digitado = st.text_input("Ou digite um NCM (ou prefixo, só dígitos)", key="ncm_paises",
-                                 placeholder="ex.: 1201 (soja) ou 8517 (telecom)")
-        ncm = _so_digitos(digitado) if digitado else opcoes_p.get(escolha)
-        if digitado and ncm is None:
-            st.error("Use só dígitos no NCM.")
+        buscado, pronto = _buscar_produto(db, "busca_paises", "ex.: soja, minério de ferro ou 1201")
+        ncm = buscado if buscado else opcoes_p.get(escolha)
+        if not pronto:
+            pass  # a própria busca já explicou o que falta
         elif ncm is None:
-            st.info("Escolha um NCM acima para ver os principais países.")
+            st.info("Escolha um produto acima (ou busque pelo nome) para ver os principais países.")
         else:
             df_p = paises(db, fluxo, ncm, ano_comp, ini, fim, sigla, limite)
             if df_p.empty:
                 st.info("Sem movimento para esse NCM.")
             else:
-                st.markdown(f"**NCM {ncm}\\***, {ano_comp}, {MESES[ini - 1]} a {MESES[fim - 1]}")
+                marca = "" if len(ncm) == 8 else "\\*"  # asterisco só quando é prefixo (vários produtos)
+                st.markdown(f"**NCM {ncm}{marca}**, {ano_comp}, {MESES[ini - 1]} a {MESES[fim - 1]}")
                 st.altair_chart(grafico_paises(df_p), width="stretch")
                 with st.expander("Ver tabela"):
                     st.dataframe(tabela_paises(df_p), hide_index=True, width="stretch")
@@ -678,11 +721,9 @@ def main() -> None:
                             "anos incompletos terminam no último mês publicado.")
         padrao = sorted({ano_base, ano_comp})
         escolhidos = st.multiselect("Anos", sorted(anos), default=padrao)
-        prefixo_mes = st.text_input("Filtrar por NCM (ou prefixo, só dígitos)", key="ncm_mensal",
-                                    placeholder="ex.: 1201")
-        ncm_mes = _so_digitos(prefixo_mes) if prefixo_mes else None
-        if prefixo_mes and ncm_mes is None:
-            st.error("Use só dígitos no NCM.")
+        ncm_mes, pronto = _buscar_produto(db, "busca_mensal")
+        if not pronto:
+            pass
         elif not escolhidos:
             st.info("Escolha ao menos um ano.")
         else:

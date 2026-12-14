@@ -6,6 +6,8 @@ da consulta, nunca concatenados no SQL.
 
 from __future__ import annotations
 
+import unicodedata
+
 import duckdb
 
 FLUXOS = ("EXP", "IMP")
@@ -300,5 +302,60 @@ def ranking_ufs(
         ORDER BY a.fob_comp DESC
         """,
         [ano_base, ano_comp, fluxo, ano_base, ano_comp, mes_ini, mes_fim, *filtro_params],
+    )
+    return _linhas(cursor)
+
+
+# A nomenclatura oficial (NCM) usa termos técnicos: ninguém escreve "carro" ali, é "automóveis".
+# Estes apelidos são traduzidos para o radical que aparece na descrição oficial.
+SINONIMOS_BUSCA = {
+    "carro": "automove",
+    "carros": "automove",
+    "moto": "motociclet",
+    "motos": "motociclet",
+    "remedio": "medicament",
+    "remedios": "medicament",
+}
+
+
+def _sem_acento(texto: str) -> str:
+    decomposto = unicodedata.normalize("NFD", texto.lower())
+    return "".join(c for c in decomposto if unicodedata.category(c) != "Mn")
+
+
+def buscar_ncm(con: duckdb.DuckDBPyConnection, texto: str, limite: int = 30) -> list[dict]:
+    """Procura produtos (NCM) por nome ou por código.
+
+    - Só dígitos: NCMs que começam com esse código (``8517`` acha todos os 8517xxxx).
+    - Texto: todas as palavras precisam aparecer na descrição oficial, sem diferenciar
+      maiúsculas nem acentos; apelidos comuns (carro, celular) viram o termo oficial.
+
+    Devolve até ``limite`` linhas ``{ncm, descricao}``, dos produtos que mais movimentaram valor
+    (FOB, todos os anos carregados) para os menos; empate por código. Quem chama pode pedir
+    ``limite + 1`` para saber se há mais resultados do que cabe na tela.
+    """
+    texto = texto.strip()
+    if not texto:
+        return []
+    if texto.isdigit():
+        condicao, params = "co_ncm LIKE ? ESCAPE '\\'", [f"{texto}%"]
+    else:
+        palavras = [SINONIMOS_BUSCA.get(p, p) for p in _sem_acento(texto).split()]
+        condicao = " AND ".join(
+            ["strip_accents(lower(coalesce(no_ncm_por, ''))) LIKE ? ESCAPE '\\'"] * len(palavras)
+        )
+        params = ["%" + p.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+                  for p in palavras]
+    cursor = con.execute(
+        f"""
+        SELECT n.co_ncm AS ncm, coalesce(n.no_ncm_por, '') AS descricao
+        FROM ncm n
+        LEFT JOIN (SELECT ncm, sum(vl_fob) AS total FROM movimentos GROUP BY ncm) v
+               ON v.ncm = n.co_ncm
+        WHERE {condicao.replace("co_ncm", "n.co_ncm").replace("no_ncm_por", "n.no_ncm_por")}
+        ORDER BY coalesce(v.total, 0) DESC, n.co_ncm
+        LIMIT ?
+        """,
+        [*params, limite],
     )
     return _linhas(cursor)
