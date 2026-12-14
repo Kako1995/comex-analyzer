@@ -18,6 +18,11 @@ def por_nome(elementos, rotulo):
     return next(e for e in elementos if e.label == rotulo)
 
 
+def todo_html(app) -> str:
+    """Junta o texto de todos os blocos markdown/HTML da tela."""
+    return "\n".join(m.value for m in app.markdown)
+
+
 @pytest.fixture
 def app(pasta_dados, tmp_path, monkeypatch):
     db = tmp_path / "painel.duckdb"
@@ -31,8 +36,10 @@ def app(pasta_dados, tmp_path, monkeypatch):
 def test_abre_sem_erro_e_mostra_resumo_do_periodo_comparavel(app):
     app.run()
     assert not app.exception
-    assert "Período comparado: Jan a Jun" in app.info[0].value
-    assert "incompleto" in app.info[0].value and "2025" in app.info[0].value
+    html = todo_html(app)
+    assert "Período comparado: Jan a Jun" in html
+    assert "Ano incompleto nos dados: 2025" in html
+    assert "Dados de jan/2024 a jun/2025" in html
     rotulos = [m.label for m in app.metric]
     assert rotulos == ["Exportação 2024", "Exportação 2025", "Variação"]
     # meses 1-6: 2024 = US$ 3,0 mi (jan + mar) e 2025 = US$ 4,0 mi (soma até junho: 3+1)
@@ -91,3 +98,11 @@ def test_quedas_mostram_o_ncm_que_caiu(app):
     assert tabelas, "esperava a tabela de crescimento"
     assert tabelas[0]["NCM"].iloc[0] == "12019000"  # soja: a única que caiu
     assert tabelas[0]["Variação %"].iloc[0] == "-50,0%"
+
+
+def test_destaques_mostram_maior_alta_queda_e_via(app):
+    app.run()
+    html = todo_html(app)
+    assert "Maior alta" in html and "Aparelhos de telecomunicação" in html
+    assert "Maior queda" in html and "Soja, mesmo triturada" in html
+    assert "Via dominante em 2025" in html

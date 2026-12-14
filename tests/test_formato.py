@@ -43,3 +43,23 @@ def test_inteiro():
     assert formato.inteiro(4_321_518_114) == "4.321.518.114"
     assert formato.inteiro(-1) == "-1"
     assert formato.inteiro(None) == "—"
+
+
+def test_cartao_html_escapa_texto_vindo_dos_dados():
+    html = formato.cartao_html("alta", "Maior alta", '<script>alert(1)</script> & "x"', "<b>NCM</b>")
+    assert "<script>" not in html and "<b>" not in html
+    assert "&lt;script&gt;" in html and "&amp;" in html
+    assert 'class="cartao alta"' in html
+
+
+def test_cartao_html_recusa_tom_desconhecido():
+    with pytest.raises(ValueError, match="tom inválido"):
+        formato.cartao_html('x" onclick="evil()', "t", "v", "d")
+
+
+def test_nome_via_ganha_acento_e_nao_quebra_com_nome_novo():
+    assert formato.nome_via("MARITIMA") == "Marítima"
+    assert formato.nome_via("ferroviaria") == "Ferroviária"
+    assert formato.nome_via("CONDUTO/REDE DE TRANSMISSAO") == "Conduto / rede de transmissão"
+    assert formato.nome_via("TELEPORTE") == "Teleporte"  # via que ainda não existe
+    assert formato.nome_via(None) == "—"

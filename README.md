@@ -49,14 +49,16 @@ pip install -e ".[painel]"
 comex painel            # abre http://localhost:8501
 ```
 
-Quatro abas sobre as mesmas consultas da linha de comando: **crescimento por NCM** (maiores altas
+Cabeçalho com a cobertura dos dados, números principais, três destaques em uma frase cada (maior alta, maior queda e via dominante) e quatro abas sobre as mesmas consultas da linha de comando: **crescimento por NCM** (maiores altas
 e quedas), **modal de transporte**, **países** de origem/destino e **evolução mensal**. Os filtros
 (fluxo, anos, UF, FOB mínimo) ficam na lateral, e todo gráfico tem tooltip e uma tabela com os
 números exatos.
 
-![Crescimento por NCM](docs/painel-crescimento.jpg)
+![Visão geral: cabeçalho, números principais e destaques](docs/painel-visao-geral.jpg)
 
-![Países de destino da soja (NCM 1201)](docs/painel-paises.jpg)
+![Quem mais mudou: ranking de crescimento por NCM](docs/painel-crescimento.jpg)
+
+![Com quem: países de destino da soja (NCM 1201)](docs/painel-paises.jpg)
 
 Escolhas de desenho: o período comparado é mostrado no topo (e o painel avisa quando um ano está
 incompleto); altas em azul e quedas em vermelho saem em lados opostos do zero, então a cor nunca é a
@@ -121,7 +123,7 @@ Nenhum código de NCM, país, via ou URF da movimentação ficou sem cadastro na
 ## Testes
 
 ```bash
-pytest -q     # 59 testes, com dados fictícios no mesmo formato dos arquivos reais
+pytest -q     # 63 testes, com dados fictícios no mesmo formato dos arquivos reais
 ruff check .
 ```
 
