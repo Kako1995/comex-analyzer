@@ -328,8 +328,8 @@ def grafico_mensal(df: pd.DataFrame, todos_os_anos: list[int]) -> alt.Chart:
 def tabela_crescimento(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({
         "NCM": df["ncm"], "Produto": df["descricao"],
-        "FOB ano-base (US$)": [inteiro(v) for v in df["fob_base"]],
-        "FOB comparação (US$)": [inteiro(v) for v in df["fob_comp"]],
+        "Valor FOB ano-base (US$)": [inteiro(v) for v in df["fob_base"]],
+        "Valor FOB comparação (US$)": [inteiro(v) for v in df["fob_comp"]],
         "Variação (US$)": [inteiro(v) for v in df["variacao_abs"]],
         "Variação %": [variacao_pct(v) for v in df["variacao_pct"]],
     })
@@ -337,7 +337,7 @@ def tabela_crescimento(df: pd.DataFrame) -> pd.DataFrame:
 
 def tabela_modal(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({
-        "Via": [nome_via(v) for v in df["via"]], "FOB (US$)": [inteiro(v) for v in df["fob"]],
+        "Via": [nome_via(v) for v in df["via"]], "Valor FOB (US$)": [inteiro(v) for v in df["fob"]],
         "Peso (kg)": [inteiro(v) for v in df["kg"]],
         "% do valor": [percentual(v) for v in df["pct_fob"]],
         "% do peso": [percentual(v) for v in df["pct_kg"]],
@@ -346,7 +346,7 @@ def tabela_modal(df: pd.DataFrame) -> pd.DataFrame:
 
 def tabela_paises(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({
-        "País": df["pais"], "FOB (US$)": [inteiro(v) for v in df["fob"]],
+        "País": df["pais"], "Valor FOB (US$)": [inteiro(v) for v in df["fob"]],
         "Peso (kg)": [inteiro(v) for v in df["kg"]], "% do valor": [percentual(v) for v in df["pct_fob"]],
     })
 
@@ -354,8 +354,8 @@ def tabela_paises(df: pd.DataFrame) -> pd.DataFrame:
 def tabela_uf(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({
         "UF": df["uf"], "Nome": df["nome"],
-        "FOB ano-base (US$)": [inteiro(v) for v in df["fob_base"]],
-        "FOB comparação (US$)": [inteiro(v) for v in df["fob_comp"]],
+        "Valor FOB ano-base (US$)": [inteiro(v) for v in df["fob_base"]],
+        "Valor FOB comparação (US$)": [inteiro(v) for v in df["fob_comp"]],
         "Variação %": [variacao_pct(v) for v in df["variacao_pct"]],
         "Parte do total": [percentual(v) for v in df["participacao_pct"]],
     })
@@ -506,9 +506,9 @@ def main() -> None:
             ini, fim = consultas.periodo_comparavel(_cur(db), fluxo, ano_base, ano_comp)
         else:
             ini, fim = st.slider("Meses", 1, 12, (1, 12))
-        min_fob = st.number_input("FOB mínimo no ano-base (US$ mil)", 0, 10_000_000, 100, 100) * 1000
+        min_fob = st.number_input("Valor FOB mínimo no ano-base (US$ mil)", 0, 10_000_000, 100, 100) * 1000
         limite = st.slider("Itens nos rankings", 5, 25, 10)
-        st.caption("O FOB mínimo esconde NCMs que quase não existiam no ano-base (evita +50.000%).")
+        st.caption("O valor FOB mínimo esconde NCMs que quase não existiam no ano-base (evita +50.000%).")
 
     # ---- cabeçalho
     st.markdown(
@@ -516,7 +516,7 @@ def main() -> None:
         "<p>Para onde o Brasil vende e de onde compra: o que está crescendo, por qual via "
         "e com quais países. Clique nos gráficos para explorar.</p>"
         f'<span class="chip">{_cobertura(por_ano)}</span>'
-        '<span class="chip">US$ FOB correntes</span><span class="chip">Fonte: dados abertos do MDIC</span></div>',
+        '<span class="chip">Valor em US$ FOB correntes</span><span class="chip">Fonte: dados abertos do MDIC</span></div>',
         unsafe_allow_html=True,
     )
 
@@ -583,7 +583,7 @@ def main() -> None:
             )
             df = crescimento(db, fluxo, ano_base, ano_comp, ini, fim, sigla, min_fob, limite, ordem)
             if df.empty:
-                st.info("Nenhum NCM atende aos filtros. Tente reduzir o FOB mínimo.")
+                st.info("Nenhum NCM atende aos filtros. Tente reduzir o valor FOB mínimo.")
             else:
                 st.altair_chart(
                     grafico_crescimento(df), width="stretch", key="grafico_ncm",
@@ -691,7 +691,7 @@ def main() -> None:
                 st.info("Sem movimento para esse filtro.")
             else:
                 st.altair_chart(grafico_mensal(df_m, anos), width="stretch")
-                with st.expander("Ver tabela (US$ FOB)"):
+                with st.expander("Ver tabela (valor FOB em US$)"):
                     st.dataframe(tabela_mensal(df_m), width="stretch")
 
     # ---- rodapé
