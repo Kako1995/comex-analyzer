@@ -253,3 +253,52 @@ def serie_mensal(
         [fluxo, *anos, *filtro_params],
     )
     return _linhas(cursor)
+
+
+def ranking_ufs(
+    con: duckdb.DuckDBPyConnection,
+    fluxo: str,
+    ano_base: int,
+    ano_comp: int,
+    mes_ini: int = 1,
+    mes_fim: int = 12,
+    ncm: str | None = None,
+) -> list[dict]:
+    """Valor FOB por UF nos dois anos, do maior para o menor no ano de comparação.
+
+    ``participacao_pct`` é a parte da UF no total do ano de comparação. Não recebe filtro de UF
+    de propósito: a tela precisa mostrar todas para o usuário poder trocar de UF.
+    """
+    fluxo = _checar_fluxo(fluxo)
+    filtro_sql, filtro_params = "", []
+    if ncm:
+        if not ncm.isdigit():
+            raise ValueError("ncm deve conter só dígitos (ex.: 85176255 ou o prefixo 8517)")
+        filtro_sql = " AND m.ncm LIKE ?"
+        filtro_params.append(f"{ncm}%")
+    cursor = con.execute(
+        f"""
+        WITH agregado AS (
+            SELECT m.uf,
+                   sum(CASE WHEN m.ano = ? THEN m.vl_fob ELSE 0 END) AS fob_base,
+                   sum(CASE WHEN m.ano = ? THEN m.vl_fob ELSE 0 END) AS fob_comp
+            FROM movimentos m
+            WHERE m.fluxo = ? AND m.ano IN (?, ?) AND m.mes BETWEEN ? AND ?{filtro_sql}
+            GROUP BY m.uf
+        )
+        SELECT a.uf,
+               coalesce(u.no_uf, a.uf) AS nome,
+               a.fob_base,
+               a.fob_comp,
+               a.fob_comp - a.fob_base AS variacao_abs,
+               CASE WHEN a.fob_base > 0
+                    THEN round(100.0 * (a.fob_comp - a.fob_base) / a.fob_base, 1) END AS variacao_pct,
+               round(100.0 * a.fob_comp / nullif(sum(a.fob_comp) OVER (), 0), 1) AS participacao_pct
+        FROM agregado a
+        LEFT JOIN uf u ON u.sg_uf = a.uf
+        WHERE a.fob_base > 0 OR a.fob_comp > 0
+        ORDER BY a.fob_comp DESC
+        """,
+        [ano_base, ano_comp, fluxo, ano_base, ano_comp, mes_ini, mes_fim, *filtro_params],
+    )
+    return _linhas(cursor)

@@ -19,8 +19,8 @@ def por_nome(elementos, rotulo):
 
 
 def todo_html(app) -> str:
-    """Junta o texto de todos os blocos markdown/HTML da tela."""
-    return "\n".join(m.value for m in app.markdown)
+    """Junta o texto de todos os blocos markdown/HTML e legendas da tela."""
+    return "\n".join([m.value for m in app.markdown] + [c.value for c in app.caption])
 
 
 @pytest.fixture
@@ -58,7 +58,7 @@ def test_filtro_de_uf_muda_os_totais(app):
 
 def test_importacao_com_um_so_ano_avisa_em_vez_de_quebrar(app):
     app.run()
-    app.sidebar.radio[0].set_value("IMP").run()
+    por_nome(app.sidebar.segmented_control, "Fluxo").set_value("IMP").run()
     assert not app.exception
     assert "pelo menos dois anos" in app.warning[0].value
 
@@ -79,7 +79,7 @@ def test_ncm_com_letras_mostra_erro_amigavel(app):
 
 def test_alternar_para_quedas_nao_quebra(app):
     app.run()
-    por_nome(app.radio, "Mostrar").set_value("queda").run()
+    por_nome(app.segmented_control, "Mostrar").set_value("queda").run()
     assert not app.exception
 
 
@@ -92,7 +92,7 @@ def test_banco_inexistente_mostra_instrucao(monkeypatch, tmp_path):
 
 def test_quedas_mostram_o_ncm_que_caiu(app):
     app.run()
-    por_nome(app.radio, "Mostrar").set_value("queda").run()
+    por_nome(app.segmented_control, "Mostrar").set_value("queda").run()
     assert not app.exception
     tabelas = [df.value for df in app.dataframe]
     assert tabelas, "esperava a tabela de crescimento"
@@ -106,3 +106,94 @@ def test_destaques_mostram_maior_alta_queda_e_via(app):
     assert "Maior alta" in html and "Aparelhos de telecomunicação" in html
     assert "Maior queda" in html and "Soja, mesmo triturada" in html
     assert "Via dominante em 2025" in html
+
+
+def test_ficha_do_produto_abre_ao_escolher_um_ncm(app):
+    app.run()
+    assert "Ficha do produto ·" not in todo_html(app)
+    app.selectbox(key="produto").set_value("85176255").run()
+    assert not app.exception
+    html = todo_html(app)
+    assert "Ficha do produto · NCM 85176255" in html
+    assert "Aparelhos de telecomunicação" in html
+    assert "Vias de transporte (2025" in html
+
+
+def test_ficha_fecha_ao_limpar_o_seletor(app):
+    app.run()
+    app.selectbox(key="produto").set_value("85176255").run()
+    app.selectbox(key="produto").set_value(None).run()
+    assert not app.exception
+    assert "Ficha do produto ·" not in todo_html(app)
+
+
+def test_ficha_some_se_o_produto_sai_do_ranking(app):
+    """Filtrar uma UF onde o NCM não existe tira ele do ranking: a ficha antiga não pode ficar presa."""
+    app.run()
+    app.selectbox(key="produto").set_value("85176255").run()  # telecom: só existe em SP
+    assert "Ficha do produto · NCM 85176255" in todo_html(app)
+    app.sidebar.selectbox[2].set_value("PR").run()
+    assert not app.exception
+    assert "Ficha do produto · NCM 85176255" not in todo_html(app)
+
+
+def test_link_com_produto_abre_a_ficha(app):
+    app.query_params["produto"] = "85176255"
+    app.run()
+    assert not app.exception
+    assert "Ficha do produto · NCM 85176255" in todo_html(app)
+
+
+def test_link_com_produto_invalido_e_ignorado(app):
+    app.query_params["produto"] = "00000000"
+    app.run()
+    assert not app.exception
+    assert "Ficha do produto ·" not in todo_html(app)
+
+
+def test_abrir_a_ficha_grava_o_codigo_curto_na_url(app):
+    app.run()
+    app.selectbox(key="produto").set_value("12019000").run()
+    assert not app.exception
+    assert app.query_params["produto"] in ("12019000", ["12019000"])
+
+
+def test_link_com_uf_aplica_o_filtro(app):
+    app.query_params["uf"] = "SP"
+    app.run()
+    assert not app.exception
+    assert app.sidebar.selectbox[2].value == "SP"
+    assert app.metric[0].value == "US$ 1,0 mi"  # só São Paulo
+
+
+def test_link_com_uf_invalida_e_ignorado(app):
+    app.query_params["uf"] = "ZZ"
+    app.run()
+    assert not app.exception
+    assert app.sidebar.selectbox[2].value is None
+
+
+def test_link_com_fluxo_e_anos(app):
+    app.query_params["fluxo"] = "IMP"
+    app.run()
+    assert not app.exception
+    assert por_nome(app.sidebar.segmented_control, "Fluxo").value == "IMP"
+
+
+def test_link_com_valores_invalidos_cai_no_padrao(app):
+    app.query_params["fluxo"] = "XXX"
+    app.query_params["comp"] = "abc"
+    app.query_params["base"] = "1900"
+    app.run()
+    assert not app.exception
+    assert por_nome(app.sidebar.segmented_control, "Fluxo").value == "EXP"
+    assert por_nome(app.sidebar.selectbox, "Ano de comparação").value == 2025
+
+
+def test_aba_por_uf_mostra_ranking_e_tabela(app):
+    app.run()
+    assert not app.exception
+    tabelas = {tuple(df.value.columns[:2]): df.value for df in app.dataframe}
+    uf = tabelas[("UF", "Nome")]
+    assert list(uf["UF"]) == ["SP", "PR"]
+    assert uf["Nome"].iloc[0] == "São Paulo"

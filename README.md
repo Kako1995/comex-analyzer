@@ -49,10 +49,21 @@ pip install -e ".[painel]"
 comex painel            # abre http://localhost:8501
 ```
 
-Cabeçalho com a cobertura dos dados, números principais, três destaques em uma frase cada (maior alta, maior queda e via dominante) e quatro abas sobre as mesmas consultas da linha de comando: **crescimento por NCM** (maiores altas
-e quedas), **modal de transporte**, **países** de origem/destino e **evolução mensal**. Os filtros
-(fluxo, anos, UF, FOB mínimo) ficam na lateral, e todo gráfico tem tooltip e uma tabela com os
-números exatos.
+Cabeçalho com a cobertura dos dados, números principais, três destaques em uma frase cada (maior alta, maior queda e via dominante) e cinco abas: **crescimento por NCM** (maiores altas
+e quedas), **por UF**, **modal de transporte**, **países** de origem/destino e **evolução mensal**.
+Os filtros (fluxo, anos, UF, FOB mínimo) ficam na lateral, e todo gráfico tem tooltip e uma tabela
+com os números exatos.
+
+**O painel é clicável:**
+
+- **Clique numa barra do ranking** e abre a *ficha do produto*: valor nos dois anos, evolução mês a
+  mês, principais países e vias de transporte daquele NCM. (Há também um seletor, para quem usa
+  teclado ou leitor de tela.)
+- **Na aba "Por UF", clique numa UF** e o painel inteiro passa a considerar só aquele estado. Se uma
+  ficha estiver aberta, o ranking de UFs mostra de onde sai aquele produto.
+- **Links compartilháveis:** os filtros ficam na URL com códigos curtos, por exemplo
+  `?fluxo=IMP&uf=SP&base=2024&produto=27101921`. Valores inválidos na URL são ignorados.
+- Na evolução mensal, passar o mouse destaca o mês e compara os anos.
 
 ![Visão geral: cabeçalho, números principais e destaques](docs/painel-visao-geral.jpg)
 
@@ -123,7 +134,7 @@ Nenhum código de NCM, país, via ou URF da movimentação ficou sem cadastro na
 ## Testes
 
 ```bash
-pytest -q     # 63 testes, com dados fictícios no mesmo formato dos arquivos reais
+pytest -q     # 80 testes, com dados fictícios no mesmo formato dos arquivos reais
 ruff check .
 ```
 
@@ -133,10 +144,11 @@ O CI (`.github/workflows/ci.yml`) roda lint e testes em Python 3.11 e 3.12.
 
 ```
 src/comex/carga.py       leitura dos CSVs e carga no DuckDB
-src/comex/consultas.py   crescimento, modal, países
+src/comex/consultas.py   crescimento, modal, países, ranking por UF, série mensal
 src/comex/cli.py         linha de comando
 src/comex/painel.py      painel Streamlit
 src/comex/formato.py     números e rótulos no padrão brasileiro
+src/comex/interacao.py   leitura dos cliques nos gráficos
 tests/                   testes (dados fictícios no formato real)
 docs/                    capturas de tela do painel
 dados/                   arquivos do MDIC e banco local (fora do Git)

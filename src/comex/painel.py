@@ -31,6 +31,7 @@ from comex.formato import (
     usd_compacto,
     variacao_pct,
 )
+from comex.interacao import valor_selecionado
 
 RAIZ = Path(__file__).resolve().parents[2]
 
@@ -134,6 +135,11 @@ def paises(db, fluxo, ncm, ano, ini, fim, uf, limite) -> pd.DataFrame:
 
 
 @st.cache_data(show_spinner="Consultando...")
+def ranking_uf(db, fluxo, base, comp, ini, fim, ncm) -> pd.DataFrame:
+    return pd.DataFrame(consultas.ranking_ufs(_cur(db), fluxo, base, comp, ini, fim, ncm))
+
+
+@st.cache_data(show_spinner="Consultando...")
 def mensal(db, fluxo, anos: tuple[int, ...], uf, ncm) -> pd.DataFrame:
     return pd.DataFrame(consultas.serie_mensal(_cur(db), fluxo, list(anos), uf, ncm))
 
@@ -173,7 +179,9 @@ def grafico_crescimento(df: pd.DataFrame) -> alt.Chart:
     ordem = list(d["rotulo"])
 
     base = alt.Chart(d).encode(y=_eixo_y(ordem), x=_eixo_x("Variação do valor FOB (US$ milhões)"))
-    barras = base.mark_bar(size=16, cornerRadiusEnd=4).encode(
+    clique = alt.selection_point(name="ncm_sel", fields=["ncm"])  # clicar abre a ficha
+    barras = base.mark_bar(size=16, cornerRadiusEnd=4, cursor="pointer").encode(
+        opacity=alt.condition(clique, alt.value(1.0), alt.value(0.45)),
         color=alt.Color(
             "sentido:N",
             scale=alt.Scale(domain=["Alta", "Queda"], range=[AZUL, VERMELHO]),
@@ -187,7 +195,7 @@ def grafico_crescimento(df: pd.DataFrame) -> alt.Chart:
             alt.Tooltip("texto:N", title="Variação"),
             alt.Tooltip("pct_txt:N", title="Variação %"),
         ],
-    )
+    ).add_params(clique)
     rotulo_alta = base.transform_filter("datum.valor_mi >= 0").mark_text(
         align="left", dx=5, fontSize=12
     ).encode(text="texto:N")
@@ -243,6 +251,39 @@ def grafico_paises(df: pd.DataFrame) -> alt.Chart:
     return _configurar(barras + textos, 30 * len(d) + 40)
 
 
+def grafico_uf(df: pd.DataFrame, ativa: str | None, limite: int = 15) -> alt.Chart:
+    """Barras por UF. Clicar numa UF filtra o painel; a UF ativa fica em azul, as outras em cinza."""
+    d = df.head(limite).copy()
+    if ativa and ativa not in set(d["uf"]) and ativa in set(df["uf"]):
+        d = pd.concat([d, df[df["uf"] == ativa]])  # a UF filtrada sempre aparece
+    d["rotulo"] = [f"{u} · {n}" for u, n in zip(d["uf"], d["nome"])]
+    d["valor_mi"] = d["fob_comp"] / 1e6
+    d["texto"] = [f"{usd_compacto(f)} · {percentual(p)}" for f, p in zip(d["fob_comp"], d["participacao_pct"])]
+    d["base_txt"] = [usd_compacto(v) for v in d["fob_base"]]
+    d["comp_txt"] = [usd_compacto(v) for v in d["fob_comp"]]
+    d["pct_txt"] = [variacao_pct(v) for v in d["variacao_pct"]]
+    d["estado"] = ["Filtro atual" if (ativa and u == ativa) else "Outras UFs" for u in d["uf"]]
+    ordem = list(d["rotulo"])
+    clique = alt.selection_point(name="uf_sel", fields=["uf"])
+    base = alt.Chart(d).encode(y=_eixo_y(ordem), x=_eixo_x("Valor FOB no ano de comparação (US$ milhões)"))
+    barras = base.mark_bar(size=16, cornerRadiusEnd=4, cursor="pointer").encode(
+        color=alt.Color(
+            "estado:N",
+            scale=alt.Scale(domain=["Filtro atual", "Outras UFs"], range=[AZUL, "#9fb4cf"] if ativa else [AZUL, AZUL]),
+            legend=alt.Legend(title=None, orient="top") if ativa else None,
+        ),
+        tooltip=[
+            alt.Tooltip("nome:N", title="UF"),
+            alt.Tooltip("base_txt:N", title="Ano-base"),
+            alt.Tooltip("comp_txt:N", title="Ano de comparação"),
+            alt.Tooltip("pct_txt:N", title="Variação %"),
+            alt.Tooltip("texto:N", title="Valor · parte do total"),
+        ],
+    ).add_params(clique)
+    textos = base.mark_text(align="left", dx=5, fontSize=12).encode(text="texto:N")
+    return _configurar(barras + textos, 30 * len(d) + 40)
+
+
 def grafico_mensal(df: pd.DataFrame, todos_os_anos: list[int]) -> alt.Chart:
     d = df.copy()
     d["mes_nome"] = [MESES[m - 1] for m in d["mes"]]
@@ -256,8 +297,9 @@ def grafico_mensal(df: pd.DataFrame, todos_os_anos: list[int]) -> alt.Chart:
     dominio = [str(a) for a in recentes_primeiro]
     cores = [CORES_ANOS[i] if i < len(CORES_ANOS) else "#8c8c8c" for i in range(len(dominio))]
     na_legenda = sorted(d["ano_txt"].unique())
+    x = alt.X("mes_nome:N", sort=MESES, title=None, axis=alt.Axis(labelAngle=0, ticks=False))
     base = alt.Chart(d).encode(
-        x=alt.X("mes_nome:N", sort=MESES, title=None, axis=alt.Axis(labelAngle=0, ticks=False)),
+        x=x,
         y=alt.Y(
             "valor_mi:Q", title="Valor FOB (US$ milhões)",
             axis=alt.Axis(labelExpr=EXPR_MILHAR, gridColor=CINZA_GRADE, domain=False, ticks=False),
@@ -269,7 +311,15 @@ def grafico_mensal(df: pd.DataFrame, todos_os_anos: list[int]) -> alt.Chart:
         tooltip=[alt.Tooltip("ano_txt:N", title="Ano"), alt.Tooltip("mes_nome:N", title="Mês"),
                  alt.Tooltip("texto:N", title="Valor FOB")],
     )
-    return _configurar(base.mark_line(strokeWidth=2) + base.mark_point(size=70, opacity=0), 360)
+    # Cursor: ao passar o mouse, destaca o mês mais próximo (linha vertical + pontos dos anos).
+    proximo = alt.selection_point(nearest=True, on="pointerover", fields=["mes_nome"], empty=False)
+    linhas = base.mark_line(strokeWidth=2)
+    sensor = alt.Chart(d).mark_point(opacity=0, size=400).encode(x=x).add_params(proximo)
+    regua = alt.Chart(d).mark_rule(color="#b8c2d0", strokeWidth=1).encode(x=x).transform_filter(proximo)
+    pontos = base.mark_point(filled=True, size=80).encode(
+        opacity=alt.condition(proximo, alt.value(1), alt.value(0))
+    )
+    return _configurar(alt.layer(linhas, sensor, regua, pontos), 360)
 
 
 # --- tabelas de apoio (visão em tabela de cada gráfico) -------------------------------------
@@ -301,6 +351,16 @@ def tabela_paises(df: pd.DataFrame) -> pd.DataFrame:
     })
 
 
+def tabela_uf(df: pd.DataFrame) -> pd.DataFrame:
+    return pd.DataFrame({
+        "UF": df["uf"], "Nome": df["nome"],
+        "FOB ano-base (US$)": [inteiro(v) for v in df["fob_base"]],
+        "FOB comparação (US$)": [inteiro(v) for v in df["fob_comp"]],
+        "Variação %": [variacao_pct(v) for v in df["variacao_pct"]],
+        "Parte do total": [percentual(v) for v in df["participacao_pct"]],
+    })
+
+
 def tabela_mensal(df: pd.DataFrame) -> pd.DataFrame:
     p = df.pivot(index="mes", columns="ano", values="fob").reindex(range(1, 13))
     p.index = MESES
@@ -328,6 +388,77 @@ def _cobertura(por_ano: dict[int, int]) -> str:
     return f"Dados de jan/{primeiro} a {MESES[por_ano[ultimo] - 1].lower()}/{ultimo}"
 
 
+def _semear_da_url(chave: str, validos: list, converter=str) -> None:
+    """Na 1ª abertura, copia ?chave=valor da URL para o filtro, se o valor for válido."""
+    if chave in st.session_state:
+        return
+    bruto = st.query_params.get(chave)
+    try:
+        valor = converter(bruto) if bruto is not None else None
+    except ValueError:
+        return
+    if valor in validos:
+        st.session_state[chave] = valor
+
+
+def _gravar_na_url(chave: str, valor, padrao=None) -> None:
+    """Reflete o filtro na URL (código curto); o valor padrão sai da URL para ela ficar limpa."""
+    if valor is None or valor == padrao:
+        if chave in st.query_params:
+            del st.query_params[chave]
+    else:
+        st.query_params[chave] = str(valor)
+
+
+def _ao_clicar_ncm() -> None:
+    """Clique numa barra do ranking: abre (ou fecha, se clicar de novo) a ficha do produto."""
+    evento = st.session_state.get("grafico_ncm")
+    st.session_state["produto"] = valor_selecionado(evento, "ncm_sel", "ncm")
+
+
+def _ao_clicar_uf() -> None:
+    """Clique numa UF: filtra o painel inteiro (clicar de novo na mesma volta para todas)."""
+    evento = st.session_state.get("grafico_uf")
+    st.session_state["uf"] = valor_selecionado(evento, "uf_sel", "uf")
+
+
+def _ficha(db: str, fluxo: str, linha: pd.Series, ano_base: int, ano_comp: int,
+           ini: int, fim: int, sigla: str | None) -> None:
+    """Ficha de um produto: números, evolução mensal, países e vias, tudo do mesmo NCM."""
+    ncm = linha["ncm"]
+    with st.container(border=True):
+        st.markdown(f'<div class="secao-titulo">Ficha do produto · NCM {html.escape(ncm)}</div>'
+                    f'<div class="secao-sub">{html.escape(linha["descricao"])}</div>',
+                    unsafe_allow_html=True)
+        m1, m2, m3 = st.columns(3)
+        m1.metric(f"{ano_base}", usd_compacto(linha["fob_base"]))
+        m2.metric(f"{ano_comp}", usd_compacto(linha["fob_comp"]), variacao_pct(linha["variacao_pct"]))
+        m3.metric("Variação", usd_compacto(linha["variacao_abs"]))
+        esquerda, direita = st.columns(2)
+        with esquerda:
+            st.markdown("**Mês a mês**")
+            serie = mensal(db, fluxo, (ano_base, ano_comp), sigla, ncm)
+            if serie.empty:
+                st.caption("Sem movimento.")
+            else:
+                st.altair_chart(grafico_mensal(serie, [ano_base, ano_comp]), width="stretch")
+        with direita:
+            st.markdown("**Principais países de " + ("destino**" if fluxo == "EXP" else "origem**"))
+            lista = paises(db, fluxo, ncm, ano_comp, ini, fim, sigla, 6)
+            if lista.empty:
+                st.caption("Sem movimento.")
+            else:
+                st.altair_chart(grafico_paises(lista), width="stretch")
+        vias = modal(db, fluxo, ano_comp, ini, fim, sigla, ncm)
+        if not vias.empty:
+            resumo = " · ".join(
+                f"{nome_via(v['via'])} {percentual(v['pct_fob'])}"
+                for _, v in vias.head(3).iterrows()
+            )
+            st.caption(f"Vias de transporte ({ano_comp}, % do valor): {resumo}")
+        st.caption("Para fechar a ficha, clique de novo na barra ou limpe o seletor acima.")
+
+
 def main() -> None:
     st.set_page_config(page_title="Comex Analyzer", layout="wide")
     st.markdown(CSS, unsafe_allow_html=True)
@@ -337,23 +468,38 @@ def main() -> None:
         st.error(f"Banco não encontrado em {db}. Baixe os arquivos e rode `comex carregar` (veja o README).")
         st.stop()
 
-    # ---- filtros
+    # ---- filtros (ligados à URL: o link da barra de endereço reproduz esta visão)
     with st.sidebar:
         st.header("Filtros")
-        fluxo = st.radio("Fluxo", list(FLUXOS), format_func=FLUXOS.get, horizontal=True)
+        _semear_da_url("fluxo", list(FLUXOS))
+        fluxo = st.segmented_control(
+            "Fluxo", list(FLUXOS), default="EXP", required=True, format_func=FLUXOS.get, key="fluxo",
+        )
+        _gravar_na_url("fluxo", fluxo, "EXP")
         por_ano = meses(db, fluxo)
         anos = sorted(por_ano, reverse=True)
         if len(anos) < 2:
             st.warning("É preciso ter pelo menos dois anos carregados para comparar.")
             st.stop()
-        ano_comp = st.selectbox("Ano de comparação", anos, index=0)
-        ano_base = st.selectbox("Ano-base", anos, index=1)
+        _semear_da_url("comp", anos, int)
+        _semear_da_url("base", anos, int)
+        for chave in ("comp", "base"):  # trocar o fluxo pode deixar um ano que não existe nele
+            if st.session_state.get(chave) not in (None, *anos):
+                del st.session_state[chave]
+        ano_comp = st.selectbox("Ano de comparação", anos, index=0, key="comp")
+        ano_base = st.selectbox("Ano-base", anos, index=1, key="base")
+        _gravar_na_url("comp", ano_comp, anos[0])
+        _gravar_na_url("base", ano_base, anos[1])
         lista_ufs = ufs(db)
+        siglas = [u["sigla"] for u in lista_ufs]
+        nomes_uf = {u["sigla"]: u["nome"] for u in lista_ufs}
+        # URL curta (?uf=PR): o `bind` automático usaria o texto do rótulo ("PR · Paraná").
+        _semear_da_url("uf", siglas)
         sigla = st.selectbox(
-            "UF do produto", [None] + [u["sigla"] for u in lista_ufs],
-            format_func=lambda s: "Todas as UFs" if s is None else
-            f"{s} · {next(u['nome'] for u in lista_ufs if u['sigla'] == s)}",
+            "UF do produto", [None, *siglas], key="uf",
+            format_func=lambda s: "Todas as UFs" if s is None else f"{s} · {nomes_uf[s]}",
         )
+        _gravar_na_url("uf", sigla)
         comum = st.checkbox("Comparar só os meses presentes nos dois anos", value=True,
                             help="Evita comparar um ano fechado com um ano incompleto.")
         if comum and ano_base != ano_comp:
@@ -368,7 +514,7 @@ def main() -> None:
     st.markdown(
         '<div class="hero"><div class="kicker">Comex Stat · MDIC</div><h1>Comex Analyzer</h1>'
         "<p>Para onde o Brasil vende e de onde compra: o que está crescendo, por qual via "
-        "e com quais países.</p>"
+        "e com quais países. Clique nos gráficos para explorar.</p>"
         f'<span class="chip">{_cobertura(por_ano)}</span>'
         '<span class="chip">US$ FOB correntes</span><span class="chip">Fonte: dados abertos do MDIC</span></div>',
         unsafe_allow_html=True,
@@ -407,37 +553,78 @@ def main() -> None:
     if not alta.empty and alta.iloc[0]["variacao_abs"] > 0:
         a = alta.iloc[0]
         d1.markdown(cartao_html("alta", "Maior alta", a["descricao"],
-                            f"{usd_compacto(a['variacao_abs'])} ({variacao_pct(a['variacao_pct'])}) · NCM {a['ncm']}"),
+                                f"{usd_compacto(a['variacao_abs'])} ({variacao_pct(a['variacao_pct'])}) · NCM {a['ncm']}"),
                     unsafe_allow_html=True)
     if not queda.empty and queda.iloc[0]["variacao_abs"] < 0:
         q = queda.iloc[0]
         d2.markdown(cartao_html("queda", "Maior queda", q["descricao"],
-                            f"{usd_compacto(q['variacao_abs'])} ({variacao_pct(q['variacao_pct'])}) · NCM {q['ncm']}"),
+                                f"{usd_compacto(q['variacao_abs'])} ({variacao_pct(q['variacao_pct'])}) · NCM {q['ncm']}"),
                     unsafe_allow_html=True)
     if not via.empty:
         v = via.iloc[0]
         d3.markdown(cartao_html("neutro", f"Via dominante em {ano_comp}", nome_via(v["via"]),
-                            f"{percentual(v['pct_fob'])} do valor · {percentual(v['pct_kg'])} do peso"),
+                                f"{percentual(v['pct_fob'])} do valor · {percentual(v['pct_kg'])} do peso"),
                     unsafe_allow_html=True)
 
     st.write("")
-    aba_cresc, aba_modal, aba_paises, aba_mensal = st.tabs(
-        ["Crescimento por NCM", "Modal de transporte", "Países", "Evolução mensal"]
+    aba_cresc, aba_uf, aba_modal, aba_paises, aba_mensal = st.tabs(
+        ["Crescimento por NCM", "Por UF", "Modal de transporte", "Países", "Evolução mensal"]
     )
 
-    # ---- crescimento
-    with aba_cresc, st.container(border=True):
-        _secao("Quem mais mudou", f"Variação do valor FOB de {ano_base} para {ano_comp}, "
-                                  f"{MESES[ini - 1]} a {MESES[fim - 1]}, por produto (NCM).")
-        ordem = st.radio("Mostrar", ["alta", "queda"], horizontal=True,
-                         format_func={"alta": "Maiores altas", "queda": "Maiores quedas"}.get)
-        df = crescimento(db, fluxo, ano_base, ano_comp, ini, fim, sigla, min_fob, limite, ordem)
-        if df.empty:
-            st.info("Nenhum NCM atende aos filtros. Tente reduzir o FOB mínimo.")
+    # ---- crescimento (clicável) + ficha do produto
+    with aba_cresc:
+        with st.container(border=True):
+            _secao("Quem mais mudou", f"Variação do valor FOB de {ano_base} para {ano_comp}, "
+                                      f"{MESES[ini - 1]} a {MESES[fim - 1]}, por produto (NCM). "
+                                      "Clique em uma barra para abrir a ficha do produto.")
+            ordem = st.segmented_control(
+                "Mostrar", ["alta", "queda"], default="alta", required=True, key="ordem",
+                format_func={"alta": "Maiores altas", "queda": "Maiores quedas"}.get,
+            )
+            df = crescimento(db, fluxo, ano_base, ano_comp, ini, fim, sigla, min_fob, limite, ordem)
+            if df.empty:
+                st.info("Nenhum NCM atende aos filtros. Tente reduzir o FOB mínimo.")
+            else:
+                st.altair_chart(
+                    grafico_crescimento(df), width="stretch", key="grafico_ncm",
+                    on_select=_ao_clicar_ncm, selection_mode="ncm_sel",
+                )
+                with st.expander("Ver tabela"):
+                    st.dataframe(tabela_crescimento(df), hide_index=True, width="stretch")
+                # Alternativa ao clique (teclado, leitor de tela, link compartilhado).
+                opcoes = dict(zip(df["ncm"], [rotulo_ncm(n, t, 60) for n, t in zip(df["ncm"], df["descricao"])]))
+                # URL curta (?produto=12019000): o `bind` automático usaria o texto do rótulo.
+                _semear_da_url("produto", list(opcoes))
+                if st.session_state.get("produto") not in (None, *opcoes):
+                    st.session_state["produto"] = None  # a ficha aberta saiu do ranking atual
+                produto = st.selectbox(
+                    "Ficha do produto", [None, *opcoes], key="produto",
+                    format_func=lambda n: "Escolha um produto (ou clique numa barra)" if n is None else opcoes[n],
+                )
+                _gravar_na_url("produto", produto)
+        if not df.empty and produto:
+            _ficha(db, fluxo, df[df["ncm"] == produto].iloc[0], ano_base, ano_comp, ini, fim, sigla)
+
+    # ---- por UF (clicável: filtra o painel)
+    with aba_uf, st.container(border=True):
+        _secao("De onde sai e para onde chega", f"Valor FOB por UF em {ano_comp}, "
+                                                f"{MESES[ini - 1]} a {MESES[fim - 1]}. "
+                                                "Clique em uma UF para filtrar o painel inteiro.")
+        ncm_uf = st.session_state.get("produto")
+        if ncm_uf:
+            st.caption(f"Considerando só o produto NCM {ncm_uf} (da ficha aberta).")
+        df_uf = ranking_uf(db, fluxo, ano_base, ano_comp, ini, fim, ncm_uf)
+        if df_uf.empty:
+            st.info("Sem movimento para esse filtro.")
         else:
-            st.altair_chart(grafico_crescimento(df), width="stretch")
+            st.altair_chart(
+                grafico_uf(df_uf, sigla), width="stretch", key="grafico_uf",
+                on_select=_ao_clicar_uf, selection_mode="uf_sel",
+            )
+            st.caption("As 15 maiores UFs (mais a UF filtrada, se estiver fora delas). "
+                       "Clique de novo na UF filtrada para voltar a todas.")
             with st.expander("Ver tabela"):
-                st.dataframe(tabela_crescimento(df), hide_index=True, width="stretch")
+                st.dataframe(tabela_uf(df_uf), hide_index=True, width="stretch")
 
     # ---- modal
     with aba_modal, st.container(border=True):
@@ -450,44 +637,45 @@ def main() -> None:
         if prefixo_modal and ncm_modal is None:
             st.error("Use só dígitos no NCM.")
         else:
-            df = modal(db, fluxo, ano_comp, ini, fim, sigla, ncm_modal)
-            if df.empty:
+            df_modal = modal(db, fluxo, ano_comp, ini, fim, sigla, ncm_modal)
+            if df_modal.empty:
                 st.info("Sem movimento para esse filtro.")
             else:
-                st.altair_chart(grafico_modal(df), width="stretch")
+                st.altair_chart(grafico_modal(df_modal), width="stretch")
                 st.caption("Vias abaixo de 0,5% do valor e do peso aparecem só na tabela.")
                 with st.expander("Ver tabela"):
-                    st.dataframe(tabela_modal(df), hide_index=True, width="stretch")
+                    st.dataframe(tabela_modal(df_modal), hide_index=True, width="stretch")
 
     # ---- países
     with aba_paises, st.container(border=True):
         _secao("Com quem", "Principais países de " + ("destino" if fluxo == "EXP" else "origem")
                + f" de um produto em {ano_comp}.")
         topo = crescimento(db, fluxo, ano_base, ano_comp, ini, fim, sigla, min_fob, 25, "alta")
-        opcoes = {} if topo.empty else {
+        opcoes_p = {} if topo.empty else {
             rotulo_ncm(n, t, 60): n for n, t in zip(topo["ncm"], topo["descricao"])
         }
-        escolha = st.selectbox("Escolher entre os NCMs que mais cresceram", ["—"] + list(opcoes))
+        escolha = st.selectbox("Escolher entre os NCMs que mais cresceram", ["—"] + list(opcoes_p))
         digitado = st.text_input("Ou digite um NCM (ou prefixo, só dígitos)", key="ncm_paises",
                                  placeholder="ex.: 1201 (soja) ou 8517 (telecom)")
-        ncm = _so_digitos(digitado) if digitado else opcoes.get(escolha)
+        ncm = _so_digitos(digitado) if digitado else opcoes_p.get(escolha)
         if digitado and ncm is None:
             st.error("Use só dígitos no NCM.")
         elif ncm is None:
             st.info("Escolha um NCM acima para ver os principais países.")
         else:
-            df = paises(db, fluxo, ncm, ano_comp, ini, fim, sigla, limite)
-            if df.empty:
+            df_p = paises(db, fluxo, ncm, ano_comp, ini, fim, sigla, limite)
+            if df_p.empty:
                 st.info("Sem movimento para esse NCM.")
             else:
                 st.markdown(f"**NCM {ncm}\\***, {ano_comp}, {MESES[ini - 1]} a {MESES[fim - 1]}")
-                st.altair_chart(grafico_paises(df), width="stretch")
+                st.altair_chart(grafico_paises(df_p), width="stretch")
                 with st.expander("Ver tabela"):
-                    st.dataframe(tabela_paises(df), hide_index=True, width="stretch")
+                    st.dataframe(tabela_paises(df_p), hide_index=True, width="stretch")
 
     # ---- evolução mensal
     with aba_mensal, st.container(border=True):
-        _secao("Mês a mês", "Valor FOB mensal. Anos incompletos terminam no último mês publicado.")
+        _secao("Mês a mês", "Valor FOB mensal. Passe o mouse para comparar os anos no mesmo mês; "
+                            "anos incompletos terminam no último mês publicado.")
         padrao = sorted({ano_base, ano_comp})
         escolhidos = st.multiselect("Anos", sorted(anos), default=padrao)
         prefixo_mes = st.text_input("Filtrar por NCM (ou prefixo, só dígitos)", key="ncm_mensal",
@@ -498,13 +686,13 @@ def main() -> None:
         elif not escolhidos:
             st.info("Escolha ao menos um ano.")
         else:
-            df = mensal(db, fluxo, tuple(escolhidos), sigla, ncm_mes)
-            if df.empty:
+            df_m = mensal(db, fluxo, tuple(escolhidos), sigla, ncm_mes)
+            if df_m.empty:
                 st.info("Sem movimento para esse filtro.")
             else:
-                st.altair_chart(grafico_mensal(df, anos), width="stretch")
+                st.altair_chart(grafico_mensal(df_m, anos), width="stretch")
                 with st.expander("Ver tabela (US$ FOB)"):
-                    st.dataframe(tabela_mensal(df), width="stretch")
+                    st.dataframe(tabela_mensal(df_m), width="stretch")
 
     # ---- rodapé
     with st.expander("Sobre os dados e as limitações"):

@@ -135,3 +135,23 @@ def test_serie_mensal_filtra_por_ncm_e_valida_entrada(con):
     assert consultas.serie_mensal(con, "EXP", []) == []
     with pytest.raises(ValueError, match="só dígitos"):
         consultas.serie_mensal(con, "EXP", [2024], ncm="12%")
+
+
+def test_ranking_ufs_ordena_e_calcula_participacao(con):
+    linhas = consultas.ranking_ufs(con, "EXP", 2024, 2025, 1, 6)
+    assert [linha["uf"] for linha in linhas] == ["SP", "PR"]  # 2025: SP 3,0 mi; PR 1,7 mi
+    sp, pr = linhas
+    assert sp["nome"] == "São Paulo"
+    assert (sp["fob_base"], sp["fob_comp"], sp["variacao_abs"]) == (1_000_000, 3_000_000, 2_000_000)
+    assert sp["variacao_pct"] == 200.0
+    assert sp["participacao_pct"] + pr["participacao_pct"] == pytest.approx(100.0, abs=0.2)
+    assert pr["fob_base"] == 2_000_000 and pr["fob_comp"] == 1_700_000  # soja + NCM nova
+
+
+def test_ranking_ufs_filtra_por_ncm_e_valida_entrada(con):
+    so_soja = consultas.ranking_ufs(con, "EXP", 2024, 2025, 1, 6, ncm="1201")
+    assert [linha["uf"] for linha in so_soja] == ["PR"]
+    with pytest.raises(ValueError, match="só dígitos"):
+        consultas.ranking_ufs(con, "EXP", 2024, 2025, ncm="12%")
+    with pytest.raises(ValueError, match="EXP ou IMP"):
+        consultas.ranking_ufs(con, "XXX", 2024, 2025)
