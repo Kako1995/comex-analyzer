@@ -83,7 +83,119 @@ button[data-baseweb="tab"] { font-size: 1rem; padding: .6rem 1rem; }
 [data-testid="stVerticalBlockBorderWrapper"] { border-radius: 14px; }
 .secao-titulo { font-size: 1.15rem; font-weight: 650; margin: 0 0 .1rem; color: #1b2430; }
 .secao-sub { font-size: .92rem; color: #4d5b6e; margin: 0 0 .6rem; }
+
+.btn-link { width: 100%; padding: .5rem .8rem; border-radius: 10px; border: 1px solid #c9d6ea;
+            background: #eef3fb; color: #1b2430; font-size: .9rem; cursor: pointer;
+            transition: background .2s, transform .15s, box-shadow .2s; }
+.btn-link:hover { background: #e1ebfa; box-shadow: 0 4px 12px rgba(20,40,80,.12); transform: translateY(-1px); }
+.btn-link:active { transform: translateY(0); }
+.btn-link.ok { background: #e3f6ef; border-color: #9fdcc5; }
+
+/* Movimento: só para quem não pediu menos movimento ao sistema. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes subir { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+  @keyframes revelar { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+  @keyframes fluir { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
+  @keyframes brilho { from { transform: translateX(-130%); } to { transform: translateX(330%); } }
+
+  .hero { position: relative; overflow: hidden; background-size: 220% 220%;
+          animation: subir .6s ease-out backwards, fluir 16s ease-in-out infinite; }
+  .hero::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 28%; pointer-events: none;
+                 background: linear-gradient(100deg, transparent, rgba(255,255,255,.16), transparent);
+                 animation: brilho 6s ease-in-out 1.2s infinite; }
+  .chip { animation: subir .5s ease-out .2s backwards; }
+
+  [data-testid="stMetric"], .cartao {
+    animation: subir .55s cubic-bezier(.2,.7,.2,1) backwards;
+    transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease; }
+  [data-testid="stColumn"]:nth-child(2) > div [data-testid="stMetric"],
+  [data-testid="stColumn"]:nth-child(2) .cartao { animation-delay: .09s; }
+  [data-testid="stColumn"]:nth-child(3) > div [data-testid="stMetric"],
+  [data-testid="stColumn"]:nth-child(3) .cartao { animation-delay: .18s; }
+  [data-testid="stMetric"]:hover, .cartao:hover {
+    transform: translateY(-3px); box-shadow: 0 10px 24px rgba(20,40,80,.13); }
+  [data-testid="stMetric"]:hover { border-color: #c4d3ea; }
+
+  [data-testid="stVegaLiteChart"] { animation: revelar .9s cubic-bezier(.3,.6,.2,1) backwards; }
+  [data-baseweb="tab-panel"] { animation: subir .35s ease-out backwards; }
+  button[data-baseweb="tab"] { transition: color .2s ease, background .2s ease; }
+  button[data-baseweb="tab"]:hover { background: #eef3fb; border-radius: 8px 8px 0 0; }
+  [data-testid="stExpander"] { transition: box-shadow .2s ease; }
+  [data-testid="stExpander"]:hover { box-shadow: 0 4px 14px rgba(20,40,80,.08); }
+}
 </style>
+"""
+
+# Comportamento no navegador: números que contam até o valor e o botão de copiar link.
+# É código nosso (nenhum dado de usuário entra aqui); roda uma vez por página.
+JS = """
+<script>
+(function () {
+  if (window.__comexPainel) return;
+  window.__comexPainel = true;
+  const reduz = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const NUMERO = /\\d{1,3}(?:\\.\\d{3})*(?:,\\d+)?|\\d+(?:,\\d+)?/;
+
+  function folhaDeTexto(el) {
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let achada = null, n;
+    while ((n = w.nextNode())) { if (n.nodeValue.trim()) achada = n; }
+    return achada;
+  }
+
+  function animar(no) {
+    const texto = no.nodeValue, m = texto.match(NUMERO);
+    no.__alvo = texto;
+    if (!m || reduz) return;
+    const casas = m[0].includes(",") ? m[0].split(",")[1].length : 0;
+    const alvo = parseFloat(m[0].replace(/\\./g, "").replace(",", "."));
+    if (!isFinite(alvo) || alvo === 0) return;
+    const antes = texto.slice(0, m.index), depois = texto.slice(m.index + m[0].length);
+    const fmt = (v) => v.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
+    const inicio = performance.now(), dur = 950;
+    no.__animando = true;
+    (function quadro(agora) {
+      const t = Math.min(1, (agora - inicio) / dur), suave = 1 - Math.pow(1 - t, 3);
+      no.nodeValue = t < 1 ? antes + fmt(alvo * suave) + depois : texto;
+      if (t < 1) requestAnimationFrame(quadro); else no.__animando = false;
+    })(inicio);
+  }
+
+  let agendado = false;
+  function varrer() {
+    agendado = false;
+    document.querySelectorAll('[data-testid="stMetricValue"]').forEach((el) => {
+      const no = folhaDeTexto(el);
+      if (!no || no.__animando || no.__alvo === no.nodeValue) return;
+      animar(no);
+    });
+  }
+  new MutationObserver(() => {
+    if (!agendado) { agendado = true; requestAnimationFrame(varrer); }
+  }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  varrer();
+
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-copiar-link]");
+    if (!b) return;
+    // Cópia síncrona dentro do clique: não depende de permissão da área de transferência.
+    const campo = document.createElement("textarea");
+    campo.value = window.location.href;
+    campo.setAttribute("readonly", "");
+    campo.style.cssText = "position:fixed;top:0;left:0;opacity:0;";
+    document.body.appendChild(campo);
+    campo.select();
+    let copiou = false;
+    try { copiou = document.execCommand("copy"); } catch (_) { copiou = false; }
+    campo.remove();
+    const original = b.dataset.rotulo || b.textContent;
+    b.dataset.rotulo = original;
+    b.textContent = copiou ? "Link copiado!" : "Copie o endereço na barra do navegador";
+    b.classList.toggle("ok", copiou);
+    setTimeout(() => { b.textContent = original; b.classList.remove("ok"); }, 2200);
+  });
+})();
+</script>
 """
 
 
@@ -186,8 +298,11 @@ def grafico_crescimento(df: pd.DataFrame) -> alt.Chart:
 
     base = alt.Chart(d).encode(y=_eixo_y(ordem), x=_eixo_x("Variação do valor FOB (US$ milhões)"))
     clique = alt.selection_point(name="ncm_sel", fields=["ncm"])  # clicar abre a ficha
+    sobre = alt.selection_point(name="ncm_hover", on="pointerover", fields=["ncm"], empty=False, clear="pointerout")
     barras = base.mark_bar(size=16, cornerRadiusEnd=4, cursor="pointer").encode(
         opacity=alt.condition(clique, alt.value(1.0), alt.value(0.45)),
+        stroke=alt.condition(sobre, alt.value("#1b2430"), alt.value(None)),
+        strokeWidth=alt.condition(sobre, alt.value(1.6), alt.value(0)),
         color=alt.Color(
             "sentido:N",
             scale=alt.Scale(domain=["Alta", "Queda"], range=[AZUL, VERMELHO]),
@@ -201,7 +316,7 @@ def grafico_crescimento(df: pd.DataFrame) -> alt.Chart:
             alt.Tooltip("texto:N", title="Variação"),
             alt.Tooltip("pct_txt:N", title="Variação %"),
         ],
-    ).add_params(clique)
+    ).add_params(clique, sobre)
     rotulo_alta = base.transform_filter("datum.valor_mi >= 0").mark_text(
         align="left", dx=5, fontSize=12
     ).encode(text="texto:N")
@@ -271,8 +386,11 @@ def grafico_uf(df: pd.DataFrame, ativa: str | None, limite: int = 15) -> alt.Cha
     d["estado"] = ["Filtro atual" if (ativa and u == ativa) else "Outras UFs" for u in d["uf"]]
     ordem = list(d["rotulo"])
     clique = alt.selection_point(name="uf_sel", fields=["uf"])
+    sobre = alt.selection_point(name="uf_hover", on="pointerover", fields=["uf"], empty=False, clear="pointerout")
     base = alt.Chart(d).encode(y=_eixo_y(ordem), x=_eixo_x("Valor FOB no ano de comparação (US$ milhões)"))
     barras = base.mark_bar(size=16, cornerRadiusEnd=4, cursor="pointer").encode(
+        stroke=alt.condition(sobre, alt.value("#1b2430"), alt.value(None)),
+        strokeWidth=alt.condition(sobre, alt.value(1.6), alt.value(0)),
         color=alt.Color(
             "estado:N",
             scale=alt.Scale(domain=["Filtro atual", "Outras UFs"], range=[AZUL, "#9fb4cf"] if ativa else [AZUL, AZUL]),
@@ -285,7 +403,7 @@ def grafico_uf(df: pd.DataFrame, ativa: str | None, limite: int = 15) -> alt.Cha
             alt.Tooltip("pct_txt:N", title="Variação %"),
             alt.Tooltip("texto:N", title="Valor · parte do total"),
         ],
-    ).add_params(clique)
+    ).add_params(clique, sobre)
     textos = base.mark_text(align="left", dx=5, fontSize=12).encode(text="texto:N")
     return _configurar(barras + textos, 30 * len(d) + 40)
 
@@ -491,6 +609,7 @@ def _ficha(db: str, fluxo: str, linha: pd.Series, ano_base: int, ano_comp: int,
 def main() -> None:
     st.set_page_config(page_title="Comex Analyzer", layout="wide")
     st.markdown(CSS, unsafe_allow_html=True)
+    st.html(JS, unsafe_allow_javascript=True)
     db = os.environ.get("COMEX_DB", str(RAIZ / "dados" / "comex.duckdb"))
 
     if not Path(db).exists():
@@ -538,6 +657,7 @@ def main() -> None:
         min_fob = st.number_input("Valor FOB mínimo no ano-base (US$ mil)", 0, 10_000_000, 100, 100) * 1000
         limite = st.slider("Itens nos rankings", 5, 25, 10)
         st.caption("O valor FOB mínimo esconde NCMs que quase não existiam no ano-base (evita +50.000%).")
+        st.html('<button class="btn-link" data-copiar-link>Copiar link desta visão</button>')
 
     # ---- cabeçalho
     st.markdown(

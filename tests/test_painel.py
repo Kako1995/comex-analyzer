@@ -198,3 +198,18 @@ def test_aba_por_uf_mostra_ranking_e_tabela(app):
     uf = tabelas[("UF", "Nome")]
     assert list(uf["UF"]) == ["SP", "PR"]
     assert uf["Nome"].iloc[0] == "São Paulo"
+
+
+def test_animacoes_respeitam_a_preferencia_de_menos_movimento():
+    """Toda animação CSS fica dentro do bloco 'no-preference', e o JS checa 'reduce'."""
+    fonte = Path(PAINEL).read_text(encoding="utf-8")
+    css = fonte[fonte.index('CSS = """'):fonte.index("JS = ")]
+    antes, _, dentro = css.partition("@media (prefers-reduced-motion: no-preference)")
+    assert dentro, "bloco de movimento ausente"
+    assert "@keyframes" not in antes and "animation:" not in antes
+    assert "prefers-reduced-motion: reduce" in fonte[fonte.index("JS = "):]
+
+
+def test_painel_injeta_o_script_sem_quebrar_a_tela(app):
+    app.run()
+    assert not app.exception

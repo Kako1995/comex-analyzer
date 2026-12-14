@@ -64,6 +64,10 @@ com os números exatos.
 - **Links compartilháveis:** os filtros ficam na URL com códigos curtos, por exemplo
   `?fluxo=IMP&uf=SP&base=2024&produto=27101921`. Valores inválidos na URL são ignorados.
 - Na evolução mensal, passar o mouse destaca o mês e compara os anos.
+- **Animações discretas:** os números principais contam até o valor, cartões e gráficos entram
+  suavemente e as barras ganham contorno ao passar o mouse. Tudo respeita a preferência do sistema
+  por menos movimento (nesse caso nada se move).
+- **Copiar link desta visão**, na barra lateral, copia a URL com os filtros atuais.
 - **Barra única de busca de produto** (modal, países e evolução mensal): digite “soja”, “carro” ou
   “8517” e as sugestões aparecem ali mesmo, com o nome oficial completo; ao escolher, o nome
   substitui o texto. Os resultados vêm dos que mais movimentam valor, e apelidos comuns (“carro”,
@@ -145,7 +149,7 @@ Nenhum código de NCM, país, via ou URF da movimentação ficou sem cadastro na
 ## Testes
 
 ```bash
-pytest -q     # 92 testes, com dados fictícios no mesmo formato dos arquivos reais
+pytest -q     # 94 testes, com dados fictícios no mesmo formato dos arquivos reais
 ruff check .
 ```
 
