@@ -72,9 +72,15 @@ com os números exatos.
 
 ![Visão geral: cabeçalho, números principais e destaques](docs/painel-visao-geral.jpg)
 
-![Quem mais mudou: ranking de crescimento por NCM](docs/painel-crescimento.jpg)
+![Quem mais mudou: ranking clicável de crescimento por NCM](docs/painel-crescimento.jpg)
 
-![Com quem: países de destino da soja (NCM 1201)](docs/painel-paises.jpg)
+![Ficha do produto aberta ao clicar numa barra: soja (NCM 12019000)](docs/painel-ficha.jpg)
+
+![Por UF: de onde sai a soja](docs/painel-por-uf.jpg)
+
+![Barra de busca: "carro passageiros" sugere os produtos com o nome oficial](docs/painel-busca.jpg)
+
+![Com quem: países de destino de automóveis de passeio](docs/painel-paises.jpg)
 
 Escolhas de desenho: o período comparado é mostrado no topo (e o painel avisa quando um ano está
 incompleto); altas em azul e quedas em vermelho saem em lados opostos do zero, então a cor nunca é a
