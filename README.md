@@ -87,7 +87,7 @@ com os números exatos.
 ![Com quem: países de destino de automóveis de passeio](docs/painel-paises.jpg)
 
 Escolhas de desenho: o período comparado é mostrado no topo (e o painel avisa quando um ano está
-incompleto); altas em azul e quedas em vermelho saem em lados opostos do zero, então a cor nunca é a
+incompleto); altas em verde-azulado e quedas em vermelho saem em lados opostos do zero, então a cor nunca é a
 única pista; no modal, valor e peso aparecem lado a lado porque a distância entre os dois é o que
 interessa; cada ano mantém a mesma cor ao filtrar a evolução mensal. As cores passaram pela
 verificação de contraste e de daltonismo da skill `dataviz`.

@@ -37,10 +37,13 @@ from comex.interacao import opcoes_busca, valor_selecionado
 RAIZ = Path(__file__).resolve().parents[2]
 
 # Paleta validada (scripts/validate_palette.js da skill dataviz): 5 séries e alta/queda.
-AZUL, LARANJA, AQUA, AMARELO, MAGENTA, VERMELHO = (
-    "#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#ec4647",
+# TEAL passa em todas as verificações (daltonismo ΔE 12 contra o vermelho de "queda").
+# O texto da interface usa um teal mais escuro (#0b7f74, contraste 4,9:1 com o branco, ver
+# .streamlit/config.toml e o CSS), que não entra nos gráficos porque perde saturação.
+TEAL, LARANJA, VIOLETA, AMARELO, MAGENTA, VERMELHO = (
+    "#0f9b8e", "#f47230", "#7b5fd6", "#f2a600", "#ee7fac", "#ec4647",
 )
-CORES_ANOS = [AZUL, LARANJA, AQUA, AMARELO, MAGENTA]
+CORES_ANOS = [TEAL, LARANJA, VIOLETA, AMARELO, MAGENTA]
 CINZA_GRADE = "#e3e3e3"
 # Eixo em US$ milhões com ponto de milhar (o d3-format do navegador usa vírgula).
 EXPR_MILHAR = "replace(format(datum.value, ',.0f'), ',', '.')"
@@ -56,25 +59,25 @@ header[data-testid="stHeader"] { background: transparent; }
 footer { visibility: hidden; }
 
 .hero { padding: 1.5rem 1.75rem 1.35rem; border-radius: 16px; margin-bottom: 1.1rem;
-        background: linear-gradient(135deg, #0e3d7e 0%, #1757ac 55%, #257de0 100%); color: #fff; }
+        background: linear-gradient(135deg, #0a3d44 0%, #0b6b70 55%, #0f9b8e 100%); color: #fff; }
 .hero .kicker { font-size: .78rem; letter-spacing: .12em; text-transform: uppercase; opacity: .85; }
 .hero h1 { margin: .15rem 0 .35rem; padding: 0; font-size: 2.1rem; line-height: 1.15; color: #fff; }
 .hero p { margin: 0 0 .8rem; font-size: 1.02rem; opacity: .95; max-width: 46rem; }
 .chip { display: inline-block; margin: 0 .4rem .3rem 0; padding: .18rem .65rem; border-radius: 999px;
         font-size: .8rem; background: rgba(255,255,255,.16); color: #fff; }
 .contexto { display: flex; flex-wrap: wrap; gap: .4rem; margin: .2rem 0 .9rem; }
-.contexto .chip { background: #eef3fb; color: #1b2430; border: 1px solid #d9e3f2; }
+.contexto .chip { background: #ecf6f5; color: #1b2430; border: 1px solid #d3e8e6; }
 .contexto .chip.aviso { background: #fff6e0; border-color: #f0d9a0; color: #5c4200; }
 
 [data-testid="stMetric"] { min-height: 7.9rem; background: #fff; border: 1px solid #e3e8ef; border-radius: 14px;
-                           padding: .85rem 1.05rem; box-shadow: 0 1px 2px rgba(20,40,80,.04); }
+                           padding: .85rem 1.05rem; box-shadow: 0 1px 2px rgba(8,56,60,.04); }
 [data-testid="stMetricLabel"] p { font-size: .82rem; color: #4d5b6e; text-transform: uppercase;
                                   letter-spacing: .04em; }
 [data-testid="stMetricValue"] { font-size: 1.85rem; font-weight: 650; }
 
 .cartao { min-height: 6.9rem; background: #fff; border: 1px solid #e3e8ef; border-left: 5px solid #8c98a8; border-radius: 14px;
-          padding: .8rem 1.05rem; height: 100%; box-shadow: 0 1px 2px rgba(20,40,80,.04); }
-.cartao.alta { border-left-color: #257de0; } .cartao.queda { border-left-color: #ec4647; }
+          padding: .8rem 1.05rem; height: 100%; box-shadow: 0 1px 2px rgba(8,56,60,.04); }
+.cartao.alta { border-left-color: #0f9b8e; } .cartao.queda { border-left-color: #ec4647; }
 .cartao .titulo { font-size: .78rem; text-transform: uppercase; letter-spacing: .05em; color: #4d5b6e; }
 .cartao .valor { font-size: 1.05rem; font-weight: 650; margin: .2rem 0 .1rem; color: #1b2430; line-height: 1.3; }
 .cartao .detalhe { font-size: .9rem; color: #4d5b6e; }
@@ -84,10 +87,10 @@ button[data-baseweb="tab"] { font-size: 1rem; padding: .6rem 1rem; }
 .secao-titulo { font-size: 1.15rem; font-weight: 650; margin: 0 0 .1rem; color: #1b2430; }
 .secao-sub { font-size: .92rem; color: #4d5b6e; margin: 0 0 .6rem; }
 
-.btn-link { width: 100%; padding: .5rem .8rem; border-radius: 10px; border: 1px solid #c9d6ea;
-            background: #eef3fb; color: #1b2430; font-size: .9rem; cursor: pointer;
+.btn-link { width: 100%; padding: .5rem .8rem; border-radius: 10px; border: 1px solid #bfdedb;
+            background: #ecf6f5; color: #1b2430; font-size: .9rem; cursor: pointer;
             transition: background .2s, transform .15s, box-shadow .2s; }
-.btn-link:hover { background: #e1ebfa; box-shadow: 0 4px 12px rgba(20,40,80,.12); transform: translateY(-1px); }
+.btn-link:hover { background: #dcefed; box-shadow: 0 4px 12px rgba(8,56,60,.12); transform: translateY(-1px); }
 .btn-link:active { transform: translateY(0); }
 .btn-link.ok { background: #e3f6ef; border-color: #9fdcc5; }
 
@@ -113,15 +116,15 @@ button[data-baseweb="tab"] { font-size: 1rem; padding: .6rem 1rem; }
   [data-testid="stColumn"]:nth-child(3) > div [data-testid="stMetric"],
   [data-testid="stColumn"]:nth-child(3) .cartao { animation-delay: .18s; }
   [data-testid="stMetric"]:hover, .cartao:hover {
-    transform: translateY(-3px); box-shadow: 0 10px 24px rgba(20,40,80,.13); }
-  [data-testid="stMetric"]:hover { border-color: #c4d3ea; }
+    transform: translateY(-3px); box-shadow: 0 10px 24px rgba(8,56,60,.13); }
+  [data-testid="stMetric"]:hover { border-color: #b6d6d2; }
 
   [data-testid="stVegaLiteChart"] { animation: revelar .9s cubic-bezier(.3,.6,.2,1) backwards; }
   [data-baseweb="tab-panel"] { animation: subir .35s ease-out backwards; }
   button[data-baseweb="tab"] { transition: color .2s ease, background .2s ease; }
-  button[data-baseweb="tab"]:hover { background: #eef3fb; border-radius: 8px 8px 0 0; }
+  button[data-baseweb="tab"]:hover { background: #ecf6f5; border-radius: 8px 8px 0 0; }
   [data-testid="stExpander"] { transition: box-shadow .2s ease; }
-  [data-testid="stExpander"]:hover { box-shadow: 0 4px 14px rgba(20,40,80,.08); }
+  [data-testid="stExpander"]:hover { box-shadow: 0 4px 14px rgba(8,56,60,.08); }
 }
 </style>
 """
@@ -305,7 +308,7 @@ def grafico_crescimento(df: pd.DataFrame) -> alt.Chart:
         strokeWidth=alt.condition(sobre, alt.value(1.6), alt.value(0)),
         color=alt.Color(
             "sentido:N",
-            scale=alt.Scale(domain=["Alta", "Queda"], range=[AZUL, VERMELHO]),
+            scale=alt.Scale(domain=["Alta", "Queda"], range=[TEAL, VERMELHO]),
             legend=alt.Legend(title=None, orient="top", values=[x for x in ("Alta", "Queda") if x in set(d["sentido"])]),
         ),
         tooltip=[
@@ -349,7 +352,7 @@ def grafico_modal(df: pd.DataFrame) -> alt.Chart:
     barras = base.mark_bar(size=11, cornerRadiusEnd=3).encode(
         color=alt.Color(
             "medida:N",
-            scale=alt.Scale(domain=["% do valor (FOB)", "% do peso"], range=[AZUL, LARANJA]),
+            scale=alt.Scale(domain=["% do valor (FOB)", "% do peso"], range=[TEAL, LARANJA]),
             legend=alt.Legend(title=None, orient="top"),
         ),
         tooltip=[alt.Tooltip("rotulo:N", title="Via"), alt.Tooltip("medida:N", title="Medida"),
@@ -365,7 +368,7 @@ def grafico_paises(df: pd.DataFrame) -> alt.Chart:
     d["texto"] = [f"{usd_compacto(f)} · {percentual(p)}" for f, p in zip(d["fob"], d["pct_fob"])]
     ordem = list(d["rotulo"])
     base = alt.Chart(d).encode(y=_eixo_y(ordem), x=_eixo_x("Valor FOB (US$ milhões)"))
-    barras = base.mark_bar(size=16, cornerRadiusEnd=4, color=AZUL).encode(
+    barras = base.mark_bar(size=16, cornerRadiusEnd=4, color=TEAL).encode(
         tooltip=[alt.Tooltip("rotulo:N", title="País"), alt.Tooltip("texto:N", title="Valor · parte")]
     )
     textos = base.mark_text(align="left", dx=5, fontSize=12).encode(text="texto:N")
@@ -373,7 +376,7 @@ def grafico_paises(df: pd.DataFrame) -> alt.Chart:
 
 
 def grafico_uf(df: pd.DataFrame, ativa: str | None, limite: int = 15) -> alt.Chart:
-    """Barras por UF. Clicar numa UF filtra o painel; a UF ativa fica em azul, as outras em cinza."""
+    """Barras por UF. Clicar numa UF filtra o painel; a UF ativa fica em teal, as outras em cinza."""
     d = df.head(limite).copy()
     if ativa and ativa not in set(d["uf"]) and ativa in set(df["uf"]):
         d = pd.concat([d, df[df["uf"] == ativa]])  # a UF filtrada sempre aparece
@@ -393,7 +396,7 @@ def grafico_uf(df: pd.DataFrame, ativa: str | None, limite: int = 15) -> alt.Cha
         strokeWidth=alt.condition(sobre, alt.value(1.6), alt.value(0)),
         color=alt.Color(
             "estado:N",
-            scale=alt.Scale(domain=["Filtro atual", "Outras UFs"], range=[AZUL, "#9fb4cf"] if ativa else [AZUL, AZUL]),
+            scale=alt.Scale(domain=["Filtro atual", "Outras UFs"], range=[TEAL, "#a6c9c5"] if ativa else [TEAL, TEAL]),
             legend=alt.Legend(title=None, orient="top") if ativa else None,
         ),
         tooltip=[
@@ -415,7 +418,7 @@ def grafico_mensal(df: pd.DataFrame, todos_os_anos: list[int]) -> alt.Chart:
     d["texto"] = [usd_compacto(v) for v in d["fob"]]
     d["ano_txt"] = d["ano"].astype(str)
     # A cor segue o ano (não a posição na seleção): filtrar anos não repinta os que ficam.
-    # O ano mais recente pega o 1º tom (azul), o anterior o 2º (laranja), e assim por diante,
+    # O ano mais recente pega o 1º tom (teal), o anterior o 2º (laranja), e assim por diante,
     # então a comparação padrão (os dois últimos anos) usa o par de maior contraste.
     recentes_primeiro = sorted(todos_os_anos, reverse=True)
     dominio = [str(a) for a in recentes_primeiro]
