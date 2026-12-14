@@ -19,6 +19,7 @@ import altair as alt
 import duckdb
 import pandas as pd
 import streamlit as st
+from streamlit_searchbox import st_searchbox
 
 from comex import consultas
 from comex.formato import (
@@ -31,7 +32,7 @@ from comex.formato import (
     usd_compacto,
     variacao_pct,
 )
-from comex.interacao import valor_selecionado
+from comex.interacao import opcoes_busca, valor_selecionado
 
 RAIZ = Path(__file__).resolve().parents[2]
 
@@ -378,47 +379,28 @@ def tabela_mensal(df: pd.DataFrame) -> pd.DataFrame:
 LIMITE_BUSCA = 30
 
 
-def _buscar_produto(db: str, chave: str, dica: str = "ex.: soja, carro, telefone ou 8517") -> tuple[str | None, bool]:
-    """Campo de busca de produto por nome ou código.
+def _buscar_produto(db: str, chave: str, dica: str = "Digite o nome (soja, carro, telefone) ou o código (8517)"
+                    ) -> tuple[str | None, bool]:
+    """Barra única de busca de produto: digita, as sugestões aparecem ali e a escolha vira o texto.
 
-    Devolve ``(ncm, pronto)``: ``ncm`` é o código (ou prefixo) escolhido, ``None`` se o campo está
-    vazio (sem filtro); ``pronto`` é False enquanto a pessoa ainda precisa escolher um resultado
-    ou a busca não achou nada (quem chama não deve consultar nesse caso).
+    Devolve ``(ncm, pronto)``. ``ncm`` é o código (ou prefixo de código) escolhido, ou ``None`` se
+    nada foi escolhido (sem filtro). ``pronto`` é sempre True: a barra não deixa estado pendente.
     """
-    texto = st.text_input(
-        "Buscar produto (nome ou código)", key=chave, placeholder=dica,
-        help="Digite parte do nome (ex.: soja, automóveis, telefone) ou o começo do código NCM "
-             "(ex.: 8517). A nomenclatura oficial usa termos técnicos; apelidos comuns como "
-             "\"carro\" são entendidos.",
-    ).strip()
-    if not texto:
-        return None, True
-    achados = buscar(db, texto, LIMITE_BUSCA + 1)
-    if not achados:
-        st.warning(f"Nenhum produto encontrado para “{texto}”. A nomenclatura oficial usa "
-                   "termos técnicos (ex.: “automóveis”, “veículos”). Tente outra palavra.")
-        return None, False
-    if texto.isdigit():  # código: vale o prefixo inteiro
-        if len(achados) == 1:
-            st.caption(f"**NCM {achados[0]['ncm']}**: {achados[0]['descricao']}")
-        else:
-            mais = "mais de " if len(achados) > LIMITE_BUSCA else ""
-            st.caption(f"{mais}{min(len(achados), LIMITE_BUSCA)} produtos começam com {texto}, "
-                       f"por exemplo: {achados[0]['descricao']}")
-        return texto, True
-    excesso = len(achados) > LIMITE_BUSCA
-    achados = achados[:LIMITE_BUSCA]
-    nomes = {a["ncm"]: a["descricao"] for a in achados}
-    aviso = f"Mostrando os {LIMITE_BUSCA} primeiros: refine a busca." if excesso else \
-        f"{len(achados)} resultado(s)."
-    escolhido = st.selectbox(
-        f"Resultados · {aviso}", [None, *nomes], key=f"{chave}_resultado",
-        format_func=lambda n: "Escolha um produto…" if n is None else f"{n} · {nomes[n]}",
+    def sugerir(texto: str) -> list[tuple[str, str]]:
+        if not texto.strip():
+            return []
+        return opcoes_busca(texto, buscar(db, texto, LIMITE_BUSCA + 1), LIMITE_BUSCA)
+
+    st.markdown("**Produto** (nome ou código NCM)")
+    escolhido = st_searchbox(
+        sugerir, placeholder=dica, key=chave, edit_after_submit="option", debounce=200,
+        help="Digite parte do nome (soja, automóveis, telefone) ou o começo do código NCM (8517). "
+             "A nomenclatura oficial usa termos técnicos; apelidos como “carro” são entendidos.",
     )
-    if escolhido is None:
-        st.info("Escolha um dos produtos encontrados.")
-        return None, False
-    st.markdown(f"**NCM {escolhido}**  \n{nomes[escolhido]}")
+    if not escolhido:  # nada escolhido, ou a linha "há mais resultados"
+        return None, True
+    if len(escolhido) < 8:  # grupo de produtos (prefixo); com 8 dígitos o nome já está na barra
+        st.caption(f"Todos os produtos com código iniciado em **{escolhido}**.")
     return escolhido, True
 
 
@@ -693,17 +675,11 @@ def main() -> None:
     with aba_paises, st.container(border=True):
         _secao("Com quem", "Principais países de " + ("destino" if fluxo == "EXP" else "origem")
                + f" de um produto em {ano_comp}.")
-        topo = crescimento(db, fluxo, ano_base, ano_comp, ini, fim, sigla, min_fob, 25, "alta")
-        opcoes_p = {} if topo.empty else {
-            rotulo_ncm(n, t, 60): n for n, t in zip(topo["ncm"], topo["descricao"])
-        }
-        escolha = st.selectbox("Escolher entre os NCMs que mais cresceram", ["—"] + list(opcoes_p))
-        buscado, pronto = _buscar_produto(db, "busca_paises", "ex.: soja, minério de ferro ou 1201")
-        ncm = buscado if buscado else opcoes_p.get(escolha)
+        ncm, pronto = _buscar_produto(db, "busca_paises", "ex.: soja, minério de ferro ou 1201")
         if not pronto:
             pass  # a própria busca já explicou o que falta
         elif ncm is None:
-            st.info("Escolha um produto acima (ou busque pelo nome) para ver os principais países.")
+            st.info("Busque um produto pelo nome ou código para ver os principais países.")
         else:
             df_p = paises(db, fluxo, ncm, ano_comp, ini, fim, sigla, limite)
             if df_p.empty:

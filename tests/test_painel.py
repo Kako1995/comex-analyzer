@@ -70,39 +70,12 @@ def test_mesmo_ano_nos_dois_lados_avisa(app):
     assert "dois anos diferentes" in app.warning[0].value
 
 
-def test_busca_por_nome_mostra_resultado_com_descricao_completa(app):
+def test_barra_de_busca_nao_quebra_a_tela(app):
+    """O AppTest não digita em componentes de terceiros: aqui só garantimos que a tela abre.
+    A lógica das sugestões é testada em test_interacao.py e test_consultas.py."""
     app.run()
-    app.text_input(key="busca_modal").input("soja").run()
     assert not app.exception
-    caixa = app.selectbox(key="busca_modal_resultado")
-    assert any("12019000 · Soja, mesmo triturada, exceto para semeadura" == o for o in caixa.options)
-    caixa.set_value("12019000").run()
-    assert not app.exception
-    html = todo_html(app)
-    assert "NCM 12019000" in html
-    assert "Soja, mesmo triturada, exceto para semeadura" in html  # nome completo
-
-
-def test_busca_sem_resultado_orienta_em_vez_de_dar_erro(app):
-    app.run()
-    app.text_input(key="busca_modal").input("zzzxyz").run()
-    assert not app.exception
-    assert not app.error
-    assert any("Nenhum produto encontrado" in w.value for w in app.warning)
-
-
-def test_busca_aceita_apelido_e_codigo(app):
-    app.run()
-    app.text_input(key="busca_paises").input("8517").run()
-    assert not app.exception
-    assert any("NCM 85176255" in c.value for c in app.caption)
-
-
-def test_busca_com_caracteres_estranhos_nao_quebra(app):
-    app.run()
-    app.text_input(key="busca_mensal").input("85%_'; --").run()
-    assert not app.exception
-    assert not app.error
+    assert any("Produto" in m.value for m in app.markdown)
 
 
 def test_alternar_para_quedas_nao_quebra(app):

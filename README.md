@@ -64,10 +64,11 @@ com os números exatos.
 - **Links compartilháveis:** os filtros ficam na URL com códigos curtos, por exemplo
   `?fluxo=IMP&uf=SP&base=2024&produto=27101921`. Valores inválidos na URL são ignorados.
 - Na evolução mensal, passar o mouse destaca o mês e compara os anos.
-- **Busca de produto por nome ou código** (modal, países e evolução mensal): digite “soja”,
-  “automóveis” ou “8517” e escolha na lista, que mostra o nome oficial completo. Os resultados vêm
-  dos que mais movimentam valor. Apelidos comuns como “carro” e “moto” são traduzidos para o termo
-  oficial da nomenclatura (“automóveis”, “motocicletas”).
+- **Barra única de busca de produto** (modal, países e evolução mensal): digite “soja”, “carro” ou
+  “8517” e as sugestões aparecem ali mesmo, com o nome oficial completo; ao escolher, o nome
+  substitui o texto. Os resultados vêm dos que mais movimentam valor, e apelidos comuns (“carro”,
+  “moto”) são traduzidos para o termo oficial da nomenclatura (“automóveis”, “motocicletas”). Usa o
+  componente [streamlit-searchbox](https://github.com/m-wrzr/streamlit-searchbox) (MIT).
 
 ![Visão geral: cabeçalho, números principais e destaques](docs/painel-visao-geral.jpg)
 
@@ -138,7 +139,7 @@ Nenhum código de NCM, país, via ou URF da movimentação ficou sem cadastro na
 ## Testes
 
 ```bash
-pytest -q     # 90 testes, com dados fictícios no mesmo formato dos arquivos reais
+pytest -q     # 92 testes, com dados fictícios no mesmo formato dos arquivos reais
 ruff check .
 ```
 
